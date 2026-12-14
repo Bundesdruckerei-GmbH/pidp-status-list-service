@@ -19,7 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest
 )
 class StatusListWriterIT {
     @MockkBean(relaxed = true)
-    lateinit var statusListTokenStorage: FileBasedStatusListTokenRepository
+    lateinit var statusListTokenStorage: S3BasedStatusListTokenRepository
     @MockkBean(relaxed = true)
     lateinit var statusListPoolLock: StatusListPoolLock
     @Autowired lateinit var statusListWriter: StatusListWriter

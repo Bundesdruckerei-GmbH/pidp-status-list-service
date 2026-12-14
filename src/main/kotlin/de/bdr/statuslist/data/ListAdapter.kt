@@ -4,6 +4,8 @@
  */
 package de.bdr.statuslist.data
 
+import java.sql.Timestamp
+import java.time.Instant
 import java.util.UUID
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.dao.EmptyResultDataAccessException
@@ -67,7 +69,7 @@ class ListAdapter(private val jdbcTemplate: JdbcTemplate) {
     fun findListAttributesById(listId: UUID): ListAttributes? {
         return try {
             jdbcTemplate.queryForObject(
-                "SELECT l.id, p.name, l.base_uri, l.bits, l.size, l.version, l.final_status FROM lists l JOIN pools p on p.id = l.pool_id WHERE l.id = ?",
+                "SELECT l.id, p.name, l.base_uri, l.bits, l.size, l.version, l.final_status, l.expiration FROM lists l JOIN pools p on p.id = l.pool_id WHERE l.id = ?",
                 ListAttributes.indexMapper,
                 listId,
             )
@@ -107,6 +109,15 @@ class ListAdapter(private val jdbcTemplate: JdbcTemplate) {
         )
     }
 
+    fun updateExpiration(listIds: List<UUID>, expiration: Instant) {
+        jdbcTemplate.update(
+            "UPDATE lists SET expiration = ? WHERE id = ANY(cast(? AS uuid[])) AND (expiration IS NULL OR expiration < ?)",
+            Timestamp.from(expiration),
+            listIds.toTypedArray(),
+            Timestamp.from(expiration),
+        )
+    }
+
     class ListAttributes(
         val id: UUID,
         val poolName: String,
@@ -115,6 +126,7 @@ class ListAdapter(private val jdbcTemplate: JdbcTemplate) {
         val size: Int,
         val version: Int,
         val finalStatus: Int? = null,
+        val expiration: Instant? = null,
     ) {
         companion object {
             val indexMapper: RowMapper<ListAttributes> = RowMapper { rs, _ ->
@@ -126,6 +138,7 @@ class ListAdapter(private val jdbcTemplate: JdbcTemplate) {
                     rs.getInt("size"),
                     rs.getInt("version"),
                     rs.getString("final_status")?.toInt(),
+                    rs.getTimestamp("expiration")?.toInstant(),
                 )
             }
         }

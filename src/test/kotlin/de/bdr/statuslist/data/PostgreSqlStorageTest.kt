@@ -8,11 +8,13 @@ import assertk.all
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isNull
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.matches
 import de.bdr.statuslist.config.AppConfiguration
+import de.bdr.statuslist.service.Reference
 import de.bdr.statuslist.stats.StatsService
 import io.mockk.Runs
 import io.mockk.every
@@ -20,6 +22,7 @@ import io.mockk.impl.annotations.MockK
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.Instant
 import java.util.UUID
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -44,6 +47,8 @@ class PostgreSqlStorageTest {
         every { listAdapter.createList(any(), any(), any(), any(), any(), any(), any()) } just Runs
         every { listIndexAdapter.saveIndices(any(), any()) } just Runs
         every { listAdapter.updateDataAndVersion(any(), any(), any(), any(), any()) } just Runs
+        every { statsService.expirationUpdated(any()) } just Runs
+        every { listAdapter.updateExpiration(any<List<UUID>>(), any()) } just Runs
     }
 
     @Test
@@ -206,6 +211,31 @@ class PostgreSqlStorageTest {
     }
 
     @Test
+    fun `should update statuses`() {
+        val uuid1 = UUID.randomUUID()
+        val uuid2 = UUID.randomUUID()
+        val listUri1 = "http://test.example/$uuid1"
+        val listUri2 = "http://test.example/$uuid2"
+        val references = listOf(
+            Reference(listUri1, 12),
+            Reference(listUri2, 1)
+        )
+        val newValue = 1
+        every { listAdapter.findListAttributesById(uuid1) } returns
+            ListAdapter.ListAttributes(uuid1, "test-pool", "http://test.example/", 2, 16, 1)
+        every { listAdapter.findListAttributesById(uuid2) } returns
+            ListAdapter.ListAttributes(uuid2, "test-pool", "http://test.example/", 2, 16, 1)
+
+        storage.updateStatuses(references, newValue)
+
+        verify { listAdapter.updateDataAndVersion(uuid1, 1, 31, 2, 1) }
+        verify { listAdapter.updateDataAndVersion(uuid2, 1, 5, 2, 1) }
+        verify { statsService.statusUpdated("test-pool", listUri1) }
+        verify { statsService.statusUpdated("test-pool", listUri2) }
+
+    }
+
+    @Test
     fun `should throw exception on status change from final status to other status`() {
         val uuid = UUID.randomUUID()
         val listUri = "http://test.example/$uuid"
@@ -229,6 +259,16 @@ class PostgreSqlStorageTest {
     }
 
     @Test
+    fun `should throw exception on unknown list`() {
+        val uuid = UUID.randomUUID()
+        val uri = "http://test.example/$uuid"
+        val list = storage.newListOf(uri)
+        every { listAdapter.findListAttributesById(uuid) } returns null
+
+        assertFailure { list.updateStatus(16, 1) }.isInstanceOf(NoSuchListException::class).transform { it.listUri }.isEqualTo(uri)
+    }
+
+    @Test
     fun `should throw exception on value out of range`() {
         val uuid = UUID.randomUUID()
         val list = storage.newListOf("http://test.example/$uuid")
@@ -236,6 +276,53 @@ class PostgreSqlStorageTest {
             ListAdapter.ListAttributes(uuid, "test-pool", "http://test.example/", 2, 16, 1)
 
         assertFailure { list.updateStatus(12, 4) }.isInstanceOf(ValueOutOfRangeException::class)
+    }
+
+    @Test
+    fun `should update expiration`() {
+        val uuid = UUID.randomUUID()
+        val listUri = "http://test.example/$uuid"
+        val list = storage.newListOf(listUri)
+        val expiration = Instant.parse("2026-12-31T23:59:59Z")
+
+        storage.updateExpirationForLists(setOf(listUri), expiration)
+
+        verify { listAdapter.updateExpiration(listOf(uuid), expiration) }
+        verify { statsService.expirationUpdated(setOf(listUri)) }
+    }
+
+    @Test
+    fun `should include expiration in config when cache is bypassed`() {
+        val uuid = UUID.randomUUID()
+        val listUri = "http://test.example/$uuid"
+        val list = storage.newListOf(listUri)
+        val expiration = Instant.parse("2027-01-15T12:00:00Z")
+        every { listAdapter.findListAttributesById(uuid) } returns
+            ListAdapter.ListAttributes(
+                uuid, "test-pool", "http://test.example/", 1, 16, 1, null, expiration,
+            )
+
+        val config = list.config(allowCache = false)
+
+        assertThat(config.bits).isEqualTo(1)
+        assertThat(config.size).isEqualTo(16)
+        assertThat(config.poolId).isEqualTo("test-pool")
+        assertThat(config.listId).isEqualTo(uuid)
+        assertThat(config.version).isEqualTo(1)
+        assertThat(config.finalStatus).isNull()
+        assertThat(config.expiration).isEqualTo(expiration)
+    }
+
+    @Test
+    fun `should return null expiration in config when not set`() {
+        val uuid = UUID.randomUUID()
+        val list = storage.newListOf("http://test.example/$uuid")
+        every { listAdapter.findListAttributesById(uuid) } returns
+            ListAdapter.ListAttributes(uuid, "test-pool", "http://test.example/", 1, 16, 1)
+
+        val config = list.config(allowCache = false)
+
+        assertThat(config.expiration).isNull()
     }
 
     @Test

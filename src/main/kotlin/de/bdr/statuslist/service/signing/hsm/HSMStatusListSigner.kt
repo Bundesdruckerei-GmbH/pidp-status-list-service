@@ -7,7 +7,6 @@ package de.bdr.statuslist.service.signing.hsm
 import CryptoServerAPI.CryptoServerException
 import CryptoServerCXI.CryptoServerCXI
 import com.nimbusds.jose.JWSAlgorithm
-import com.nimbusds.jose.jwk.JWK
 import com.nimbusds.jose.util.X509CertUtils
 import de.bdr.statuslist.config.HSMConfiguration
 import de.bdr.statuslist.service.signing.Algorithm
@@ -17,8 +16,6 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
-import java.util.concurrent.ConcurrentHashMap
-import java.util.function.Supplier
 
 class HSMStatusListSigner(
     hsmConfiguration: HSMConfiguration,
@@ -30,37 +27,25 @@ class HSMStatusListSigner(
     }
 
     private val keyId = KeyID(hsmConfiguration.keyId)
-    private val keyValues = ConcurrentHashMap<VersionedKeyID, HSMKeyValue>()
+    private val attributes = getLatestVersionKeyAttributes(keyId)
+    private val keyValue = getKeyValue(attributes)
 
-    override val algorithm: Algorithm
-        get() {
-            val attributes = getLatestVersionKeyAttributes(keyId)
-            return keyValues.computeIfAbsent(attributes.keyID) { getKeyValue(attributes) }.algorithm
-        }
-    override val certificate: X509Certificate
-        get() {
-            val attributes = getLatestVersionKeyAttributes(keyId)
-            return keyValues.computeIfAbsent(attributes.keyID) { getKeyValue(attributes) }.certificate
-        }
-    override val jwk: JWK
-        get() = certificate.toJwk()
+    override val algorithm = keyValue.algorithm
+    override val certificate = keyValue.certificate
+    override val jwk = certificate.toJwk()
     // chain without root CA (trust anchor)
-    override val x5cCertChain: List<X509Certificate>
-        get() = listOf(certificate)
+    override val x5cCertChain = listOf(certificate)
 
     override fun sign(data: ByteArray): Signature {
         try {
             val cxi = connectionFactory.getAuthenticatedConnection()
 
-            val attributes = getLatestVersionKeyAttributes(keyId)
-            val md = keyValues.computeIfAbsent(attributes.keyID) { getKeyValue(attributes) }.messageDigest
-
             val keyAttributes: CryptoServerCXI.KeyAttributes = constructKeyAttributes(attributes.keyID)
             val key: CryptoServerCXI.Key =
                 cxi.findKey(keyAttributes) ?: throw KeyNotFoundException(KEY_NOT_FOUND)
 
-            val hashedDate = md.digest(data)
-            val jwsSignature = cxi.sign(key, CryptoServerCXI.MECH_PAD_NONE, hashedDate)
+            val hashedData = MessageDigest.getInstance(keyValue.algorithm.hashAlgorithm).digest(data)
+            val jwsSignature = cxi.sign(key, CryptoServerCXI.MECH_PAD_NONE, hashedData)
             return HSMSignature(jwsSignature)
         } catch (e: CryptoServerException) {
             throw HSMKeyException(e)
@@ -72,7 +57,7 @@ class HSMStatusListSigner(
     private fun getLatestVersionKeyAttributes(keyID: KeyID): HSMKeyAttributes {
         val attributes: CryptoServerCXI.KeyAttributes = getKeyAttributes(keyID).stream()
             .reduce { k1: CryptoServerCXI.KeyAttributes, k2: CryptoServerCXI.KeyAttributes -> if (k1.getSpecifier() > k2.getSpecifier()) k1 else k2 }
-            .orElseThrow<RuntimeException?>(Supplier { KeyNotFoundException(KEY_NOT_FOUND) })
+            .orElseThrow { KeyNotFoundException(KEY_NOT_FOUND) }
         return HSMKeyAttributes(VersionedKeyID(keyID, attributes.getSpecifier()), getJWSAlgorithm(attributes))
     }
 
@@ -80,12 +65,7 @@ class HSMStatusListSigner(
         val certificate = getX509Certificate(attributes.keyID)
         val algorithm = Algorithm.entries.find { it.jwsAlgorithm == attributes.algorithm }
             ?: throw IllegalArgumentException("Unsupported algorithm ${attributes.algorithm.name}")
-        val hashAlg = when(algorithm) {
-            Algorithm.ES256 -> "SHA-256"
-            Algorithm.ES384 -> "SHA-384"
-            Algorithm.ES512 -> "SHA-512"
-        }
-        return HSMKeyValue(certificate, algorithm, MessageDigest.getInstance(hashAlg))
+        return HSMKeyValue(certificate, algorithm)
     }
 
     private fun getRawCertificate(keyID: VersionedKeyID): ByteArray {
@@ -117,14 +97,11 @@ class HSMStatusListSigner(
         }
     }
 
-    private fun getKeyAttributes(kid: KeyID): MutableList<CryptoServerCXI.KeyAttributes> {
+    private fun getKeyAttributes(kid: KeyID): List<CryptoServerCXI.KeyAttributes> {
         try {
+            val searchAttributes = constructKeyAttributes(kid)
             val cxi = connectionFactory.getAuthenticatedConnection()
-
-            val searchAttributes: CryptoServerCXI.KeyAttributes = constructKeyAttributes(kid)
-            val attributes = cxi.listKeys(searchAttributes)
-
-            return MutableList(attributes.size) { i -> attributes[i]}
+            return cxi.listKeys(searchAttributes).toList()
         } catch (e: CryptoServerException) {
             throw HSMKeyException(e)
         } catch (e: IOException) {
@@ -162,6 +139,5 @@ class HSMStatusListSigner(
     data class HSMKeyValue(
         val certificate: X509Certificate,
         val algorithm: Algorithm,
-        val messageDigest: MessageDigest
     )
 }

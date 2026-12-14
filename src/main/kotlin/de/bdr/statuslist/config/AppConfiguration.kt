@@ -25,20 +25,25 @@ import org.springframework.core.io.DefaultResourceLoader
 @ConfigurationProperties("app")
 class AppConfiguration(
     val publicUrl: String,
+    tokenRepositoryType: String? = FILE_BASED_TOKEN_REPOSITORY_TYPE,
     storageDirectory: String,
+    val s3Client: S3ClientConfiguration? = null,
     val cacheDuration: Duration,
     val statusListPools: Map<String, StatusListPoolConfiguration>,
     val redis: RedisConnectionConfiguration = RedisConnectionConfiguration(),
 ) {
     companion object {
         val POOL_ID_REGEX = Regex("[a-z0-9_-]+")
+        val FILE_BASED_TOKEN_REPOSITORY_TYPE = "file"
     }
 
     val storageDirectory: Path = Path.of(storageDirectory)
 
     init {
-        StorageFiles.statusListTokenDirectories(this@AppConfiguration).forEach {
-            Files.createDirectories(it)
+        if (FILE_BASED_TOKEN_REPOSITORY_TYPE == tokenRepositoryType) {
+            StorageFiles.statusListTokenDirectories(this@AppConfiguration).forEach {
+                Files.createDirectories(it)
+            }
         }
         statusListPools.keys.forEach { check(it.matches(POOL_ID_REGEX)) { "Invalid pool id $it" } }
     }
@@ -49,13 +54,19 @@ class KeyStoreConfiguration(
     val password: String
 )
 
+class S3ClientConfiguration(
+    val endpoint: String,
+    val accessKey: String,
+    val secretKey: String,
+    val bucketName: String,
+)
 class HsmUserConfiguration(
     val name: String,
     val group: String,
     val password: String
 )
 class HSMConfiguration(
-    val cxiDevice: String,
+    val cxiDevices: Array<String>,
     val cxiConnectionTimeout: Duration,
     val cxiCommandTimeout: Duration,
     val keyId: String,
@@ -80,6 +91,8 @@ class StatusListPoolConfiguration(
     val size: Int,
     val bits: Int,
     val finalStatus: Int? = null,
+    val tokenExpirationRetentionPeriod: Duration = Duration.ofDays(5),
+    val defaultCredentialLifetime: Duration = Duration.ofDays(60),
     val issuer: String,
     val precreation: PrecreationConfiguration,
     val prefetch: PrefetchConfiguration,

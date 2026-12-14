@@ -14,7 +14,13 @@ server:
 
 app:
   public-url: http://localhost:8085
-  storage-directory: status-lists
+  token-repository-type: s3
+  storage-directory: <DIR>
+  s3client:
+    endpoint: http://localhost
+    access-key: <KEY>
+    secret-key: <KEY>
+    bucket-name: <NAME>
   cache-duration: PT24H
   status-list-pools:
     pidp:
@@ -23,6 +29,8 @@ app:
       size: 128
       bits: 1
       final-status: 1
+      token-expiration-retention-period: 5d
+      default-credential-lifetime: 60d
       precreation:
         lists: 1
         check-delay: 10s

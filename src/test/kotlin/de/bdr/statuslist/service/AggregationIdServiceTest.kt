@@ -7,12 +7,9 @@ package de.bdr.statuslist.service
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import de.bdr.statuslist.config.AppConfiguration
-import de.bdr.statuslist.config.KeyStoreConfiguration
-import de.bdr.statuslist.config.PrecreationConfiguration
-import de.bdr.statuslist.config.PrefetchConfiguration
 import de.bdr.statuslist.config.RedisConnectionConfiguration
-import de.bdr.statuslist.config.SignerConfiguration
 import de.bdr.statuslist.config.StatusListPoolConfiguration
+import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import java.time.Duration
@@ -21,9 +18,11 @@ import org.junit.jupiter.api.Test
 class AggregationIdServiceTest {
 
     @MockK val redisConnectionConfiguration: RedisConnectionConfiguration = mockk()
-    @MockK val precreationConfiguration: PrecreationConfiguration = mockk()
 
-    val prefetchConfiguration = PrefetchConfiguration(threshold = 50, capacity = 100)
+    private fun statusListPoolConfiguration(aggregationId: String) =
+        mockk<StatusListPoolConfiguration> {
+            every { this@mockk.aggregationId } returns aggregationId
+        }
 
     private val appConfiguration =
         AppConfiguration(
@@ -32,43 +31,12 @@ class AggregationIdServiceTest {
             cacheDuration = Duration.parse("PT24H"),
             statusListPools =
                 mapOf(
-                    "pool_id-1" to
-                        StatusListPoolConfiguration(
-                            apiKey = "apikey-1",
-                            size = 128,
-                            bits = 1,
-                            issuer = "issuer",
-                            precreation = precreationConfiguration,
-                            prefetch = prefetchConfiguration,
-                            updateInterval = Duration.ofMinutes(1),
-                            listLifetime = Duration.ofHours(1),
-                            aggregationId = "aggregationId-1",
-                            signer =
-                                SignerConfiguration(
-                                    KeyStoreConfiguration("classpath:/keys/pid_issuer_multi_chain.p12", "test"),
-                                    null,
-                                ),
-                        ),
-                    "pool_id-2" to
-                        StatusListPoolConfiguration(
-                            apiKey = "apikey-2",
-                            size = 128,
-                            bits = 1,
-                            issuer = "issuer",
-                            precreation = precreationConfiguration,
-                            prefetch = prefetchConfiguration,
-                            updateInterval = Duration.ofMinutes(1),
-                            listLifetime = Duration.ofHours(1),
-                            aggregationId = "aggregationId-2",
-                            signer =
-                                SignerConfiguration(
-                                    KeyStoreConfiguration("classpath:/keys/pid_issuer_multi_chain.p12", "test"),
-                                    null,
-                                ),
-                        ),
+                    "pool_id-1" to statusListPoolConfiguration("aggregationId-1"),
+                    "pool_id-2" to statusListPoolConfiguration("aggregationId-2"),
                 ),
             redis = redisConnectionConfiguration,
         )
+
     private val service = AggregationIdService(appConfiguration)
 
     @Test

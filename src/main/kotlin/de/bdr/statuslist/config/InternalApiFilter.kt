@@ -10,8 +10,10 @@ import jakarta.servlet.ServletRequest
 import jakarta.servlet.ServletResponse
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import java.net.URLDecoder
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 
 class InternalApiFilter(val internalPort: Int, val internalApiPrefixes: List<String>) : Filter {
     private val BAD_REQUEST =
@@ -26,21 +28,22 @@ class InternalApiFilter(val internalPort: Int, val internalApiPrefixes: List<Str
         servletResponse: ServletResponse,
         filterChain: FilterChain,
     ) {
-        val isInternalApi =
-            internalApiPrefixes.stream().anyMatch {
-                (servletRequest as HttpServletRequest).requestURI.startsWith(it)
-            }
+        val request = servletRequest as HttpServletRequest
+        val decodedUri = URLDecoder.decode(request.requestURI, Charsets.UTF_8.name())
+        val isInternalApi = internalApiPrefixes.any { decodedUri.startsWith(it) }
         val isInternalPort = servletRequest.localPort == internalPort
-        if ((isInternalApi && !isInternalPort) || (!isInternalApi && isInternalPort)) {
+
+        if (isInternalApi xor isInternalPort) {
+            val response = servletResponse as HttpServletResponse
             log.warn(
                 "Deny the request {} on port {}",
-                (servletRequest as HttpServletRequest).requestURI,
-                servletRequest.localPort,
+                request.requestURI,
+                request.localPort,
             )
-            (servletResponse as HttpServletResponse).status = HttpStatus.BAD_REQUEST.value()
-
-            servletResponse.outputStream.write(BAD_REQUEST)
-            servletResponse.outputStream.close()
+            response.status = HttpStatus.BAD_REQUEST.value()
+            response.contentType = MediaType.APPLICATION_JSON_VALUE
+            response.outputStream.write(BAD_REQUEST)
+            response.flushBuffer()
         } else {
             filterChain.doFilter(servletRequest, servletResponse)
         }

@@ -16,7 +16,6 @@ import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.scheduling.annotation.SchedulingConfigurer
 import org.springframework.scheduling.config.FixedRateTask
 import org.springframework.scheduling.config.ScheduledTaskRegistrar
-import tools.jackson.databind.ObjectMapper
 
 @Configuration
 @EnableScheduling
@@ -95,8 +94,6 @@ class StatusListWriter(
             statusListToken.asCwt(poolConfig.signerInstance) { _, sign1 ->
                 poolConfig.modifyCwtHeader(sign1)
             }
-        val statusListCbor = statusListToken.statusList.toCborObject(statusListToken.aggregationUri)
-        val statusListJson = statusListToken.statusList.toJsonObject(statusListToken.aggregationUri)
 
         statusListTokenStorage.store(
             listConfig.listId,
@@ -107,16 +104,6 @@ class StatusListWriter(
             listConfig.listId,
             TokenFormat.CWT,
             statusListCwt.EncodeToBytes(),
-        )
-        statusListTokenStorage.store(
-            listConfig.listId,
-            TokenFormat.JSON,
-            ObjectMapper().writeValueAsString(statusListJson).toByteArray(),
-        )
-        statusListTokenStorage.store(
-            listConfig.listId,
-            TokenFormat.CBOR,
-            statusListCbor.EncodeToBytes(),
         )
 
         statusListTokenStorage.storeMetadata(

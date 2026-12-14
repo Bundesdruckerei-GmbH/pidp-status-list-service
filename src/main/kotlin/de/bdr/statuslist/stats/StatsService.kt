@@ -10,6 +10,8 @@ interface StatsService {
 
     fun statusUpdated(poolId: String, listUri: String)
 
+    fun expirationUpdated(listUris: Set<String>)
+
     fun indicesFreed(poolId: String, listUri: String, amount: Int)
 
     fun indicesTaken(poolId: String, listUri: String, amount: Int)

@@ -7,9 +7,11 @@ package de.bdr.statuslist.data
 import de.bdr.statuslist.config.AppConfiguration
 import de.bdr.statuslist.config.TransactionalOutsideBean
 import de.bdr.statuslist.data.Storage.ListConfig
+import de.bdr.statuslist.service.Reference
 import de.bdr.statuslist.stats.StatsService
 import de.bdr.statuslist.util.log
 import java.io.Closeable
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.postgresql.util.PSQLException
@@ -52,8 +54,51 @@ class PostgreSqlStorage(
         return Pool(poolId)
     }
 
-    open inner class List(private val listUri: String) : Storage.List() {
-        private val id: UUID
+   @TransactionalOutsideBean
+    override fun updateStatuses(references: kotlin.collections.List<Reference>, value: Int) {
+        // 1. Resolve References to List objects and fetch configs
+        val updates = references.map { ref ->
+            val list = List(ref.uri)
+            val cfg = list.config()
+
+            list.validateStatusUpdate(cfg, ref.index, value)
+
+            val offset = list.calculateIndexOffset(cfg.bits, ref.index)
+            Triple(list, cfg, offset)
+        }
+
+        // 2. Sort by List-ID to avoid deadlocks in the DB
+        val sortedUpdates = updates.sortedBy { it.first.id.toString() }
+
+        // 3. Execute atomic updates
+        sortedUpdates.forEach { (list, cfg, offset) ->
+            val pgOffset = offset + Const.POSTGRES_INDEX_OFFSET
+            listAdapter.updateDataAndVersion(list.id, value, pgOffset, cfg.bits, 1)
+            statsService.statusUpdated(cfg.poolId, list.listUri)
+        }
+    }
+
+    override fun updateExpirationForLists(
+        listUris: Set<String>,
+        expiration: Instant
+    ) {
+        retryTemplate.execute<Unit, Throwable> {
+            updateExpirationForListsRetryable(listUris, expiration)
+        }
+    }
+
+    @TransactionalOutsideBean(isolation = Isolation.REPEATABLE_READ)
+    private fun updateExpirationForListsRetryable(
+        listUris: Set<String>,
+        expiration: Instant
+    ) {
+        val ids = listUris.map { List(it).id  }
+        listAdapter.updateExpiration(ids, expiration)
+        statsService.expirationUpdated(listUris)
+    }
+
+    open inner class List(val listUri: String) : Storage.List() {
+        val id: UUID
         private val baseUri: String
 
         init {
@@ -114,7 +159,7 @@ class PostgreSqlStorage(
         @TransactionalOutsideBean(readOnly = true)
         override fun readConfig(): ListConfig {
             val current =
-                listAdapter.findListAttributesById(id) ?: error("Missing list config $listUri")
+                listAdapter.findListAttributesById(id) ?: throw NoSuchListException("Missing list config $listUri", id, listUri)
             return ListConfig(
                 current.bits,
                 current.size,
@@ -122,12 +167,13 @@ class PostgreSqlStorage(
                 id,
                 current.version,
                 current.finalStatus,
+                current.expiration,
             )
         }
 
         @TransactionalOutsideBean(readOnly = true)
         override fun data(): ByteArray {
-            val data = listAdapter.findDataById(id) ?: error("list $id not found")
+            val data = listAdapter.findDataById(id) ?: throw NoSuchListException("list $id not found", id, listUri)
             return encodeToByteArray(data)
         }
 

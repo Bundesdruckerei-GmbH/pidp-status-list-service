@@ -9,7 +9,10 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan
 import org.springframework.boot.runApplication
 import org.springframework.scheduling.annotation.EnableAsync
 
-@SpringBootApplication @ConfigurationPropertiesScan @EnableAsync class StatusListServiceApplication
+@SpringBootApplication
+@ConfigurationPropertiesScan
+@EnableAsync
+class StatusListServiceApplication
 
 fun main(args: Array<String>) {
     runApplication<StatusListServiceApplication>(*args)

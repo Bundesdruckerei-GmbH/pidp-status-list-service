@@ -12,6 +12,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.verify
+import java.io.ByteArrayInputStream
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNotNull
@@ -25,9 +28,11 @@ class HSMStatusListSignerTest {
     private val connectionFactory = mockk<HSMConnectionFactory>()
     private val cxi = mockk<CryptoServerCXI>()
 
-    private val signer = HSMStatusListSigner(hsmConfiguration, connectionFactory)
+    val certBytes = getResourceAsBytes("/keys/valid-test.crt") ?: throw IllegalStateException("Test certificate not found")
+    val certificate = CertificateFactory.getInstance("X.509").generateCertificate(
+        ByteArrayInputStream(certBytes)) as X509Certificate
 
-    private fun setupMockKey() {
+    private fun setupMockKey(): HSMStatusListSigner {
         every { connectionFactory.getAuthenticatedConnection() } returns cxi
         every { connectionFactory.group } returns "test-group"
 
@@ -46,18 +51,17 @@ class HSMStatusListSignerTest {
         // Mock for getting the certificate (used by getKeyValue called during sign)
         val certAttributes = mockk<CryptoServerCXI.KeyAttributes>()
         every { cxi.getKeyAttributes(mockKey, true) } returns certAttributes
-        val dummyCertBytes = "mock-cert-bytes".toByteArray()
-        every { certAttributes.certificate } returns dummyCertBytes
+        every { certAttributes.certificate } returns certBytes
 
-        // Mock the static utility to avoid CertificateException
         mockkStatic(X509CertUtils::class)
-        val mockCert = mockk<java.security.cert.X509Certificate>()
-        every { X509CertUtils.parseWithException(dummyCertBytes) } returns mockCert
+        every { X509CertUtils.parseWithException(any(ByteArray::class)) } returns certificate
+
+        return HSMStatusListSigner(hsmConfiguration, connectionFactory)
     }
 
     @Test
     fun `sign should successfully sign data`() {
-        setupMockKey()
+        val signer = setupMockKey()
         val data = "hello world".toByteArray()
         val expectedSignatureBytes = "signed-bytes".toByteArray()
 
@@ -74,8 +78,7 @@ class HSMStatusListSignerTest {
 
     @Test
     fun `jwk should return valid jwk for certificate`() {
-        val certBytes = getResourceAsBytes("/keys/valid-test.crt")
-        setupMockKey()
+        val signer = setupMockKey()
 
         // Override the dummy cert with the actual test certificate
         val mockKey = mockk<CryptoServerCXI.Key>()
@@ -84,12 +87,6 @@ class HSMStatusListSignerTest {
         every { cxi.getKeyAttributes(mockKey, true) } returns certAttributes
         every { certAttributes.certificate } returns certBytes
 
-        // Use real X509CertUtils for parsing if we want to test the JWK conversion
-        // But setupMockKey already does mockkStatic(X509CertUtils::class)
-        // Let's just make sure the parser returns a real certificate for this test
-        val realCert = X509CertUtils.parseWithException(certBytes)
-        every { X509CertUtils.parseWithException(certBytes) } returns realCert
-
         val jwk = signer.jwk
 
         assertNotNull(jwk)
@@ -97,7 +94,7 @@ class HSMStatusListSignerTest {
 
     @Test
     fun `sign should throw HSMKeyException when CXI fails`() {
-        setupMockKey()
+        val signer = setupMockKey()
         val data = "test".toByteArray()
 
         every { cxi.sign(any(), any(), any()) } throws CryptoServerException(4711)
@@ -109,6 +106,7 @@ class HSMStatusListSignerTest {
 
     @Test
     fun `sign should throw KeyNotFoundException when key is not found`() {
+        val signer = setupMockKey()
         every { connectionFactory.getAuthenticatedConnection() } returns cxi
         every { connectionFactory.group } returns "test-group"
 

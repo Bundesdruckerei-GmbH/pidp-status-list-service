@@ -11,7 +11,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.0</version>
+        <version>4.2.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>de.bdr.pidi</groupId>
@@ -22,29 +22,33 @@
     <description>PID-Issuer / PID-Provider Status-List-Service</description>
     <properties>
         <java.version>25</java.version>
-        <kotlin.version>2.4.10</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <openapi.version>7.22.0</openapi.version>
         <kotlin.compiler.daemon>false</kotlin.compiler.daemon>
-        <aspectj.version>1.9.25.1</aspectj.version>
+        <aspectj.version>1.9.27</aspectj.version>
         <opentelemetry-logback-mdc-1.0.version>2.16.0-alpha</opentelemetry-logback-mdc-1.0.version>
-        <logbook-spring-boot-starter.version>4.0.4</logbook-spring-boot-starter.version>
-        <nimbus-jose-jwt.version>10.9.1</nimbus-jose-jwt.version>
-        <jacoco-maven-plugin.version>0.8.15</jacoco-maven-plugin.version>
+        <logbook-spring-boot-starter.version>4.2.0</logbook-spring-boot-starter.version>
+        <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+        <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <aspectj-maven-plugin.version>1.14.1</aspectj-maven-plugin.version>
-        <mockk.version>1.14.11</mockk.version>
+        <mockk.version>1.14.13</mockk.version>
         <springmockk.version>5.0.1</springmockk.version>
         <assertk-jvm.version>0.28.1</assertk-jvm.version>
-        <awaitility-kotlin.version>4.3.0</awaitility-kotlin.version>
-        <license.maven.plugin.version>5.1.1</license.maven.plugin.version>
+        <awaitility-kotlin.version>4.4.0</awaitility-kotlin.version>
+        <license.maven.plugin.version>5.1.2</license.maven.plugin.version>
         <jackson-module-kotlin.version>3.2.1</jackson-module-kotlin.version>
-        <netty.version>4.2.16.Final</netty.version>
-        <bouncycastle-bc-jdk18on.version>1.85</bouncycastle-bc-jdk18on.version>
-        <postgresql.version>42.7.12</postgresql.version>
-        <jackson-bom.version>3.2.1</jackson-bom.version>
-        <jackson-2-bom.version>2.22.1</jackson-2-bom.version>
-        <log4j2.version>2.25.5</log4j2.version>
+        <bouncycastle-bc-jdk18on.version>1.87</bouncycastle-bc-jdk18on.version>
 
-        <sonar.version>5.7.0.6970</sonar.version>
+        <!-- fixes different CVE's; most of them are caused by dependencies in Spring Boot 4.2.0 -->
+        <tomcat.version>11.0.29</tomcat.version>
+
+        <!-- Fix for WS-2026-0300 -->
+        <netty.version>4.2.21.Final</netty.version>
+
+        <!-- Fix CVE-2026-1384(1..8) -->
+        <postgresql.version>42.7.15</postgresql.version>
+
+        <sonar.version>5.9.0.7382</sonar.version>
         <sonar.projectKey>de.bdr.pidi.status-list-service</sonar.projectKey>
         <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
         <sonar.sources>src/main/kotlin,pom.xml</sonar.sources>
@@ -113,12 +117,23 @@
                     <groupId>net.i2p.crypto</groupId>
                     <artifactId>eddsa</artifactId>
                 </exclusion>
+                <!-- Fix CVE-2024-23684 -->
+                <exclusion>
+                    <groupId>com.upokecenter</groupId>
+                    <artifactId>cbor</artifactId>
+                </exclusion>
             </exclusions>
+        </dependency>
+        <!-- Fix CVE-2024-23684 -->
+        <dependency>
+            <groupId>com.upokecenter</groupId>
+            <artifactId>cbor</artifactId>
+            <version>4.5.6</version>
         </dependency>
         <dependency>
             <groupId>com.nimbusds</groupId>
             <artifactId>nimbus-jose-jwt</artifactId>
-            <version>10.9.1</version>
+            <version>10.11</version>
         </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
@@ -151,6 +166,11 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
         <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <version>2.60.1</version>
+        </dependency>
+        <dependency>
             <groupId>io.opentelemetry.instrumentation</groupId>
             <artifactId>opentelemetry-logback-mdc-1.0</artifactId>
             <version>${opentelemetry-logback-mdc-1.0.version}</version>
@@ -169,6 +189,25 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+            <exclusions>
+                <!-- Fix CVE-2026-110974 -->
+                <exclusion>
+                    <groupId>com.vaadin.external.google</groupId>
+                    <artifactId>android-json</artifactId>
+                </exclusion>
+                <!-- Fix CVE-2026-116486 -->
+                <exclusion>
+                    <groupId>org.objenesis</groupId>
+                    <artifactId>objenesis</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Fix CVE-2026-116486 -->
+        <dependency>
+            <groupId>org.objenesis</groupId>
+            <artifactId>objenesis</artifactId>
+            <version>3.6</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -194,7 +233,7 @@
         <dependency>
             <groupId>org.jetbrains.kotlinx</groupId>
             <artifactId>kotlinx-serialization-json</artifactId>
-            <version>1.11.0</version>
+            <version>1.13.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -305,6 +344,8 @@
                                 <useSpringBoot3>true</useSpringBoot3>
                                 <exceptionHandler>false</exceptionHandler>
                                 <useBeanValidation>false</useBeanValidation>
+                                <generateJsonIncludeAnnotations>false</generateJsonIncludeAnnotations>
+                                <generateJsonSetterNullsAnnotations>false</generateJsonSetterNullsAnnotations>
                                 <useTags>true</useTags>
                                 <gradleBuildFile>false</gradleBuildFile>
                             </configOptions>
@@ -322,6 +363,7 @@
                             <generatorName>kotlin-spring</generatorName>
                             <apiPackage>de.bdr.statuslist.web.api</apiPackage>
                             <modelPackage>de.bdr.statuslist.web.api.model</modelPackage>
+                            <modelNameSuffix>DTO</modelNameSuffix>
                             <packageName>de.bdr.statuslist.web</packageName>
                             <addCompileSourceRoot>false</addCompileSourceRoot>
                             <configOptions>
@@ -332,6 +374,8 @@
                                 <useSpringBoot3>true</useSpringBoot3>
                                 <exceptionHandler>false</exceptionHandler>
                                 <useBeanValidation>false</useBeanValidation>
+                                <generateJsonIncludeAnnotations>false</generateJsonIncludeAnnotations>
+                                <generateJsonSetterNullsAnnotations>false</generateJsonSetterNullsAnnotations>
                                 <useTags>true</useTags>
                                 <gradleBuildFile>false</gradleBuildFile>
                             </configOptions>

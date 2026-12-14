@@ -20,6 +20,10 @@ class LoggingStatsService : StatsService {
         log.info("Status updated (poolId: $poolId, listUri: $listUri)")
     }
 
+    override fun expirationUpdated(listUris: Set<String>) {
+        log.info("Expiration updated (listUris: $listUris)")
+    }
+
     override fun indicesReserved(poolId: String, listUri: String, amount: Int) {
         log.info("Indices reserved (poolId: $poolId, listUri: $listUri, amount: $amount)")
     }

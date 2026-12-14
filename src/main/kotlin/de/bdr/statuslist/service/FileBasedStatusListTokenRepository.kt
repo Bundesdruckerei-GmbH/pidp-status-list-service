@@ -11,9 +11,11 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.attribute.BasicFileAttributes
 import java.time.Instant
 import java.util.UUID
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
 
 @Component
+@ConditionalOnProperty("app.token-repository-type", havingValue = "file")
 class FileBasedStatusListTokenRepository(val config: AppConfiguration) : StatusListTokenRepository {
 
     override fun metadata(listId: UUID): ListStorageMetadata {

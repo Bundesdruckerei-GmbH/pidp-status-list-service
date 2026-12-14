@@ -135,6 +135,7 @@ class StatusListController(
                 )
             }
 
+        val listUri = "${config.publicUrl}/$uuid"
         // a var is used to capture the CacheEntry instead of the result from compute to prevent
         // immediate garbage collection after creating the SoftReference
         var computedEntry: CacheEntry? = null
@@ -143,15 +144,15 @@ class StatusListController(
             if (currentValue == null || entry == null || !entry.isUpToDate()) {
                 if (currentValue != null && entry == null) {
                     statsService.listCacheEvent(
-                        "${config.publicUrl}/$uuid",
+                        listUri,
                         CACHE_SOFT_REFERENCE_CLEARED,
                     )
                 }
-                statsService.listCacheEvent("${config.publicUrl}/$uuid", CACHE_MISS)
+                statsService.listCacheEvent(listUri, CACHE_MISS)
                 computedEntry = load(key)
                 computedEntry?.let { SoftReference(it) }
             } else {
-                statsService.listCacheEvent("${config.publicUrl}/$uuid", CACHE_HIT)
+                statsService.listCacheEvent(listUri, CACHE_HIT)
                 entry.updateAccessed()
                 computedEntry = entry
                 currentValue
@@ -171,7 +172,7 @@ class StatusListController(
             val responseHeaders = { responseHeaders: HttpHeaders ->
                 responseHeaders.eTag = """"$eTag""""
                 responseHeaders.setLastModified(computedEntryVal.created)
-                responseHeaders.setCacheControl(CacheControl.noCache())
+                responseHeaders.setCacheControl(cacheControl(listUri))
                 responseHeaders.contentType = tokenFormat.mediaType
                 responseHeaders.vary = listOf("Accept")
             }
@@ -182,6 +183,11 @@ class StatusListController(
                 ResponseEntity.status(HttpStatus.NOT_MODIFIED).headers(responseHeaders).build()
             }
         }
+    }
+
+    private fun cacheControl(listUri: String): CacheControl {
+        val maxAge = statusListService.updateInterval(listUri)
+        return if (maxAge != null) CacheControl.maxAge(maxAge) else CacheControl.noCache()
     }
 
     private fun modifiedAccordingToCacheHeaders(

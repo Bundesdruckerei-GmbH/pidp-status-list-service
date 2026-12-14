@@ -35,6 +35,16 @@ class GlobalExceptionHandler {
             .body(ErrorResponse("BAD_REQUEST", e.message ?: "HTTP message not readable"))
     }
 
+    @ExceptionHandler(NoSuchElementException::class)
+    fun handleNoSuchElementException(
+        e: NoSuchElementException
+    ): ResponseEntity<ErrorResponse> {
+        log.error(e.message, e)
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .body(ErrorResponse("BAD_REQUEST", e.message ?: "HTTP message not readable"))
+    }
+
     @ExceptionHandler(MethodArgumentTypeMismatchException::class)
     fun handleMethodArgumentTypeMismatchException(
         e: MethodArgumentTypeMismatchException
@@ -71,4 +81,5 @@ enum class ErrorCode {
     RATE_LIMIT_REACHED,
     UNSUPPORTED_MEDIA_TYPE,
     FORBIDDEN,
+    POOL_MISMATCH,
 }

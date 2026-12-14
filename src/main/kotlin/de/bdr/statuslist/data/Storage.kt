@@ -5,10 +5,12 @@
 package de.bdr.statuslist.data
 
 import de.bdr.statuslist.config.TransactionalOutsideBean
+import de.bdr.statuslist.service.Reference
 import de.bdr.statuslist.service.StatusList
 import de.bdr.statuslist.util.log
 import java.io.Closeable
 import java.security.SecureRandom
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
@@ -28,6 +30,7 @@ interface Storage {
         val listId: UUID,
         val version: Int = 1,
         val finalStatus: Int? = null,
+        val expiration: Instant? = null,
     )
 
     abstract class List {
@@ -58,6 +61,30 @@ interface Storage {
         )
 
         /**
+         * Validates if a status update is allowed.
+         *
+         * @throws IndexOutOfBoundsException if index is invalid
+         * @throws ValueOutOfRangeException if value is invalid
+         * @throws ValueChangeForbiddenException if value change is forbidden by finalStatus
+         */
+        fun validateStatusUpdate(list: ListConfig, index: Int, value: Int) {
+            if (index < 0 || index >= list.size) {
+                throw IndexOutOfBoundsException()
+            }
+
+            if (value < 0 || value >= 1.shl(list.bits)) {
+                throw ValueOutOfRangeException()
+            }
+
+            if (list.finalStatus != null && list.finalStatus != value) {
+                val statusList = StatusList(list.size, list.bits, list = data())
+                if (statusList.get(index).toInt() == list.finalStatus) {
+                    throw ValueChangeForbiddenException()
+                }
+            }
+        }
+
+        /**
          * Sets a status on list identified by `uri` and `index` to `value`.
          *
          * @throws IndexOutOfBoundsException if the given index is out of the size of the list
@@ -67,24 +94,13 @@ interface Storage {
         fun updateStatus(index: Int, value: Int) {
             val list = config()
 
-            if (index < 0 || index >= list.size) {
-                throw IndexOutOfBoundsException()
-            }
+            validateStatusUpdate(list, index, value)
 
-            if (value < 0 || value >= 1.shl(list.bits)) {
-                throw ValueOutOfRangeException()
-            }
-            if (list.finalStatus != null && list.finalStatus != value) {
-                val statusList = StatusList(list.size, list.bits, list = data())
-                if (statusList.get(index).toInt() == list.finalStatus) {
-                    throw ValueChangeForbiddenException()
-                }
-            }
             val offsetInList = calculateIndexOffset(list.bits, index)
             updateStatus(list, value, offsetInList)
         }
 
-        protected abstract fun updateStatus(list: ListConfig, value: Int, offsetInList: Int)
+        abstract fun updateStatus(list: ListConfig, value: Int, offsetInList: Int)
 
         abstract fun config(allowCache: Boolean = true): ListConfig
 
@@ -124,7 +140,7 @@ interface Storage {
             return indices
         }
 
-        private fun calculateIndexOffset(bits: Int, index: Int): Int {
+        fun calculateIndexOffset(bits: Int, index: Int): Int {
             val perByte = 8 / bits
             return (index / perByte) * 8 + 8 - bits - bits * (index % perByte)
         }
@@ -185,4 +201,8 @@ interface Storage {
     fun newListOf(listUri: String): List
 
     fun newPoolOf(poolId: String): Pool
+
+    fun updateStatuses(references: kotlin.collections.List<Reference>, value: Int)
+
+    fun updateExpirationForLists(listUris: Set<String>, expiration: Instant)
 }

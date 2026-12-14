@@ -9,6 +9,7 @@ import de.bdr.statuslist.data.Storage
 import de.bdr.statuslist.stats.StatsService
 import de.bdr.statuslist.util.log
 import de.bdr.statuslist.util.measureRuntime
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import org.springframework.context.SmartLifecycle
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
@@ -74,8 +75,16 @@ class StatusListService(
      *
      * @return A list of references to the reserved status
      */
-    fun reserve(poolId: String, amount: Int): List<Reference> {
-        return indexPrefetchers[poolId]?.nextIndices(amount) ?: error("No such pool $poolId")
+    fun reserve(poolId: String, amount: Int, expiration: Instant?): List<Reference> {
+        val references =  indexPrefetchers[poolId]?.nextIndices(amount) ?: error("No such pool $poolId")
+        val uris: Set<String> = references.map { it.uri }.toSet()
+        val poolConfig = config.statusListPools[poolId]
+            ?: error("No config for pool $poolId")
+        val baseExpiration = expiration ?: Instant.now().plus(poolConfig.defaultCredentialLifetime)
+        val listExpiration = baseExpiration.plus(poolConfig.tokenExpirationRetentionPeriod)
+
+        storage.updateExpirationForLists(uris, listExpiration)
+        return references
     }
 
     fun listsForAggregationId(aggregationId: String): List<String> {
@@ -88,5 +97,11 @@ class StatusListService(
         log.trace("Status $uri#$index = $value")
     }
 
+    fun updateStatuses(references: List<Reference>, value: Int) {
+        storage.updateStatuses(references, value)
+    }
+
     fun poolId(listUri: String) = storage.newListOf(listUri).poolId()
+    fun updateInterval(listUri: String) =
+        config.statusListPools[storage.newListOf(listUri).poolId()]?.updateInterval
 }

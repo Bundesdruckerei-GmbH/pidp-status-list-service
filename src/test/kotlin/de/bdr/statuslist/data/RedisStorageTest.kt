@@ -12,6 +12,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.matches
 import de.bdr.statuslist.config.AppConfiguration
+import de.bdr.statuslist.service.Reference
 import de.bdr.statuslist.stats.StatsService
 import io.mockk.Runs
 import io.mockk.every
@@ -219,6 +220,48 @@ class RedisStorageTest {
     }
 
     @Test
+    fun `should update statuses`() {
+        val uuid = UUID.randomUUID()
+        val uuid2 = UUID.randomUUID()
+        val listUri = "http://test.example/$uuid"
+        val listUri2 = "http://test.example/$uuid2"
+
+        val references = listOf(
+            Reference(listUri, 12),
+            Reference(listUri2, 1)
+        )
+        val newValue = 1
+
+        every { hashOperations.entries("list:config:$listUri") } returns
+            mapOf(
+                "bits" to "2",
+                "size" to "16",
+                "poolId" to "test-pool",
+                "listId" to "$uuid",
+                "version" to "1",
+            )
+        every { hashOperations.entries("list:config:$listUri2") } returns
+            mapOf(
+                "bits" to "2",
+                "size" to "16",
+                "poolId" to "test-pool",
+                "listId" to "$uuid2",
+                "version" to "1",
+            )
+        every { hashOperations.increment(any(), any(), any<Long>()) } returns 1
+
+        storage.updateStatuses(references, newValue)
+
+        verify { valueOperations.bitField(eq("list:data:$listUri"), any()) }
+        verify { hashOperations.increment("list:config:$listUri", "version", 1) }
+        verify { statsService.statusUpdated("test-pool", listUri) }
+
+        verify { valueOperations.bitField(eq("list:data:$listUri2"), any()) }
+        verify { hashOperations.increment("list:config:$listUri2", "version", 1) }
+        verify { statsService.statusUpdated("test-pool", listUri2) }
+    }
+
+    @Test
     fun `should throw exception on status change from final status to other status`() {
         val uuid = UUID.randomUUID()
         val listUri = "http://test.example/$uuid"
@@ -252,6 +295,16 @@ class RedisStorageTest {
                 "version" to "1",
             )
         assertFailure { list.updateStatus(16, 1) }.isInstanceOf(IndexOutOfBoundsException::class)
+    }
+
+    @Test
+    fun `should throw exception on unknown list`() {
+        val uuid = UUID.randomUUID()
+        val listUri = "http://test.example/$uuid"
+        val list = storage.newListOf(listUri)
+        every { hashOperations.entries("list:config:$listUri") } returns emptyMap()
+
+        assertFailure { list.updateStatus(16, 1) }.isInstanceOf(NoSuchListException::class).transform { it.listUri }.isEqualTo(listUri)
     }
 
     @Test

@@ -11,10 +11,15 @@ import de.bdr.statuslist.service.StatusListTokenSource
 import de.bdr.statuslist.service.TokenData
 import de.bdr.statuslist.service.TokenFormat
 import de.bdr.statuslist.stats.StatsService
+import assertk.assertThat
+import assertk.assertions.endsWith
+import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEmpty
+import com.nimbusds.jwt.SignedJWT
 import io.mockk.every
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import org.hamcrest.Matchers.endsWith
 import org.hamcrest.Matchers.startsWith
 import org.hamcrest.text.IsEmptyString
 import org.junit.jupiter.api.Test
@@ -41,14 +46,6 @@ class StatusListControllerTest(@param:Autowired val mockMvc: MockMvc) {
     private val listId = UUID.randomUUID()
     private val appUrl = "http://localhost:8080"
 
-    private val statusListJson =
-        """
-        {
-          "bits": 1,
-          "lst": "eNpjYEAFAAAQAAE",
-          "aggregation_uri": "$appUrl/aggregation/test-pool"
-        }"""
-            .trimIndent()
     private val statusListJwt =
         """
             eyJ4NWMiOlsiTUlJQ1pqQ0NBZzJnQXdJQkFnSUJDakFLQmdncWhrak9QUVFEQWpCak1Rc3dDUVlEVlFRR0V3SkVSVEVQTUEwR0ExVUVCd3dHUW1WeWJHbHVNUjB3R3dZRFZRUUtEQlJDZFc1a1pYTmtjblZqYTJWeVpXa2dSMjFpU0RFS01BZ0dBMVVFQ3d3QlNURVlNQllHQTFVRUF3d1BTVVIxYm1sdmJpQlVaWE4wSUVOQk1CNFhEVEkwTURVeU9UQTJOVEUwTWxvWERUSTFNRGN3TXpBMk5URTBNbG93V1RFTE1Ba0dBMVVFQmhNQ1JFVXhIVEFiQmdOVkJBb01GRUoxYm1SbGMyUnlkV05yWlhKbGFTQkhiV0pJTVFvd0NBWURWUVFMREFGSk1SOHdIUVlEVlFRRERCWldaWEpwWm1sbFpDQkZMVTFoYVd3Z1NYTnpkV1Z5TUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFVFVEWC9USG14MnVhdVRrUmhTSERCd0xMSVNyUmgyUTU4WmpHV0lKY3JGVWFWUEF2QkRUSER3ekVYVHpRbDRrTFRCSml6V2d1UkYrVmU3aWo3VkY3cnFPQnV6Q0J1REFkQmdOVkhRNEVGZ1FVT2doRVpnb3E4WDhOVXlTVnJtRUREcWZPSDdNd0RBWURWUjBUQVFIL0JBSXdBREFPQmdOVkhROEJBZjhFQkFNQ0I0QXdXQVlEVlIwUkJGRXdUNEloYVhOemRXVnlMVzl3Wlc1cFpEUjJZeTV6YzJrdWRHbHlMbUoxWkhKMUxtUmxoaXBvZEhSd2N6b3ZMMmx6YzNWbGNpMXZjR1Z1YVdRMGRtTXVjM05wTG5ScGNpNWlkV1J5ZFM1a1pTOHdId1lEVlIwakJCZ3dGb0FVVDViclB0cU5PNlo3SDVod1Z1ZzJ0VjRMYTFFd0NnWUlLb1pJemowRUF3SURSd0F3UkFJZ05tWFpxVUdXSGFMUkN5SXVWNThDS0QyRFF6NFhseEVOQTRvNVhyR1NQQlFDSUM5NXpOMjAva21PQ0lkUEVHQlJHNE9FTGIvNFM3QmZqTzZ4aWhpd0I1STEiLCJNSUlDTFRDQ0FkU2dBd0lCQWdJVU1ZVUhoR0Q5aFUvYzBFbzZtVzhyamplSit0MHdDZ1lJS29aSXpqMEVBd0l3WXpFTE1Ba0dBMVVFQmhNQ1JFVXhEekFOQmdOVkJBY01Ca0psY214cGJqRWRNQnNHQTFVRUNnd1VRblZ1WkdWelpISjFZMnRsY21WcElFZHRZa2d4Q2pBSUJnTlZCQXNNQVVreEdEQVdCZ05WQkFNTUQwbEVkVzVwYjI0Z1ZHVnpkQ0JEUVRBZUZ3MHlNekEzTVRNd09USTFNamhhRncwek16QTNNVEF3T1RJMU1qaGFNR014Q3pBSkJnTlZCQVlUQWtSRk1ROHdEUVlEVlFRSERBWkNaWEpzYVc0eEhUQWJCZ05WQkFvTUZFSjFibVJsYzJSeWRXTnJaWEpsYVNCSGJXSklNUW93Q0FZRFZRUUxEQUZKTVJnd0ZnWURWUVFEREE5SlJIVnVhVzl1SUZSbGMzUWdRMEV3V1RBVEJnY3Foa2pPUFFJQkJnZ3Foa2pPUFFNQkJ3TkNBQVNFSHo4WWpyRnlUTkhHTHZPMTRFQXhtOXloOGJLT2drVXpZV2NDMWN2ckpuNUpnSFlITXhaYk5NTzEzRWgwRXIyNzM4UVFPZ2VSb1pNSVRhb2RrZk5TbzJZd1pEQWRCZ05WSFE0RUZnUVVUNWJyUHRxTk82WjdINWh3VnVnMnRWNExhMUV3SHdZRFZSMGpCQmd3Rm9BVVQ1YnJQdHFOTzZaN0g1aHdWdWcydFY0TGExRXdFZ1lEVlIwVEFRSC9CQWd3QmdFQi93SUJBREFPQmdOVkhROEJBZjhFQkFNQ0FZWXdDZ1lJS29aSXpqMEVBd0lEUndBd1JBSWdZMERlcmRDeHQ0ekdQWW44eU5yRHhJV0NKSHB6cTRCZGpkc1ZOMm8xR1JVQ0lCMEtBN2JHMUZWQjFJaUs4ZDU3UUFMK1BHOVg1bGRLRzdFa29BbWhXVktlIl0sImtpZCI6Ik1Hd3daNlJsTUdNeEN6QUpCZ05WQkFZVEFrUkZNUTh3RFFZRFZRUUhEQVpDWlhKc2FXNHhIVEFiQmdOVkJBb01GRUoxYm1SbGMyUnlkV05yWlhKbGFTQkhiV0pJTVFvd0NBWURWUVFMREFGSk1SZ3dGZ1lEVlFRRERBOUpSSFZ1YVc5dUlGUmxjM1FnUTBFQ0FRbz0iLCJ0eXAiOiJzdGF0dXNsaXN0K2p3dCIsImFsZyI6IkVTMjU2In0
@@ -56,58 +53,13 @@ class StatusListControllerTest(@param:Autowired val mockMvc: MockMvc) {
             .cY1NVWYiI3FwDyZ8WqMC6JpwaKc42cQmbvGseahfUoQ_63LyNxhFKvB3pagmvJaTm3mCU0KctRwozVvBFEFJbQ
         """
 
-    private val contentTypeJson = "application/statuslist+json"
     private val contentTypeJwt = "application/statuslist+jwt"
-
-    @Test
-    fun `should return status list as json`() {
-        val lastModified = Instant.now()
-        every { appConfiguration.publicUrl } returns appUrl
-        every { statusListTokenSource.load(listId, TokenFormat.JSON) } returns
-            TokenData(statusListJson.toByteArray(), lastModified)
-
-        mockMvc
-            .perform(MockMvcRequestBuilders.get("/$listId").accept(contentTypeJson))
-            .andExpect(status().isOk)
-            .andExpect(content().contentType(contentTypeJson))
-            .andExpect(jsonPath("$.bits").value(1))
-            .andExpect(jsonPath("$.lst").isNotEmpty())
-            .andExpect(jsonPath("$.aggregation_uri").value(endsWith("/aggregation/test-pool")))
-            .andExpect(header().exists(HttpHeaders.LAST_MODIFIED))
-            .andExpect(header().string(HttpHeaders.ETAG, "\"${lastModified.toEpochMilli()}\""))
-            .andExpect(header().string(HttpHeaders.VARY, "Accept"))
-            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache"))
-    }
-
-    @Test
-    fun `should not return status list if not modified`() {
-        val lastModified = Instant.now()
-        every { appConfiguration.publicUrl } returns appUrl
-        every { statusListTokenSource.load(listId, TokenFormat.JSON) } returns
-            TokenData(statusListJson.toByteArray(), lastModified)
-
-        mockMvc
-            .perform(
-                MockMvcRequestBuilders.get("/$listId")
-                    .accept(contentTypeJson)
-                    .header(
-                        HttpHeaders.IF_MODIFIED_SINCE,
-                        lastModified.plusSeconds(10).toEpochMilli(),
-                    )
-            )
-            .andExpect(status().isNotModified)
-            .andExpect(content().contentType(contentTypeJson))
-            .andExpect(content().string(IsEmptyString.emptyOrNullString()))
-            .andExpect(header().exists(HttpHeaders.LAST_MODIFIED))
-            .andExpect(header().string(HttpHeaders.ETAG, """"${lastModified.toEpochMilli()}""""))
-            .andExpect(header().string(HttpHeaders.VARY, "Accept"))
-            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache"))
-    }
 
     @Test
     fun `should return status list as jwt`() {
         val lastModified = Instant.now()
         every { appConfiguration.publicUrl } returns appUrl
+        every { statusListService.updateInterval(any()) } returns Duration.ofSeconds(10)
         every { statusListTokenSource.load(listId, TokenFormat.JWT) } returns
             TokenData(statusListJwt.toByteArray(), lastModified)
 
@@ -119,7 +71,40 @@ class StatusListControllerTest(@param:Autowired val mockMvc: MockMvc) {
             .andExpect(header().exists(HttpHeaders.LAST_MODIFIED))
             .andExpect(header().string(HttpHeaders.ETAG, """"${lastModified.toEpochMilli()}""""))
             .andExpect(header().string(HttpHeaders.VARY, "Accept"))
-            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-cache"))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=10"))
+
+        val slClaim =
+            SignedJWT.parse(statusListJwt).jwtClaimsSet.getJSONObjectClaim("status_list")
+        assertThat((slClaim["bits"] as Number).toInt()).isEqualTo(1)
+        assertThat(slClaim["lst"].toString()).isNotEmpty()
+        assertThat(slClaim["aggregation_uri"].toString())
+            .endsWith("/aggregation/verified-email")
+    }
+
+    @Test
+    fun `should not return status list if not modified`() {
+        val lastModified = Instant.now()
+        every { appConfiguration.publicUrl } returns appUrl
+        every { statusListService.updateInterval(any()) } returns Duration.ofSeconds(10)
+        every { statusListTokenSource.load(listId, TokenFormat.JWT) } returns
+            TokenData(statusListJwt.toByteArray(), lastModified)
+
+        mockMvc
+            .perform(
+                MockMvcRequestBuilders.get("/$listId")
+                    .accept(contentTypeJwt)
+                    .header(
+                        HttpHeaders.IF_MODIFIED_SINCE,
+                        lastModified.plusSeconds(10).toEpochMilli(),
+                    )
+            )
+            .andExpect(status().isNotModified)
+            .andExpect(content().contentType(contentTypeJwt))
+            .andExpect(content().string(IsEmptyString.emptyOrNullString()))
+            .andExpect(header().exists(HttpHeaders.LAST_MODIFIED))
+            .andExpect(header().string(HttpHeaders.ETAG, """"${lastModified.toEpochMilli()}""""))
+            .andExpect(header().string(HttpHeaders.VARY, "Accept"))
+            .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "max-age=10"))
     }
 
     @Test
@@ -151,14 +136,14 @@ class StatusListControllerTest(@param:Autowired val mockMvc: MockMvc) {
     @Test
     fun `should get error on id that is not an UUID`() {
         mockMvc
-            .perform(MockMvcRequestBuilders.get("/not-a-uuid").accept(contentTypeJson))
+            .perform(MockMvcRequestBuilders.get("/not-a-uuid").accept(contentTypeJwt))
             .andExpect(status().isNotFound)
     }
 
     @Test
     fun `should get error on path traversal attacks`() {
         mockMvc
-            .perform(MockMvcRequestBuilders.get("/%2Fetc%2Fpasswd").accept(contentTypeJson))
+            .perform(MockMvcRequestBuilders.get("/%2Fetc%2Fpasswd").accept(contentTypeJwt))
             .andExpect(status().isNotFound)
 
         mockMvc
@@ -170,9 +155,9 @@ class StatusListControllerTest(@param:Autowired val mockMvc: MockMvc) {
     fun `should get error on unknown id`() {
         val unknownId = UUID.randomUUID()
         every { appConfiguration.publicUrl } returns appUrl
-        every { statusListTokenSource.load(unknownId, TokenFormat.JSON) } returns null
+        every { statusListTokenSource.load(unknownId, TokenFormat.JWT) } returns null
         mockMvc
-            .perform(MockMvcRequestBuilders.get("/$unknownId").accept(contentTypeJson))
+            .perform(MockMvcRequestBuilders.get("/$unknownId").accept(contentTypeJwt))
             .andExpect(status().isNotFound)
     }
 

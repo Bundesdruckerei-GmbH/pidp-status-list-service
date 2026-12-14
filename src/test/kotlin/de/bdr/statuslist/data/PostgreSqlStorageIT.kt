@@ -9,7 +9,9 @@ import assertk.assertThat
 import assertk.assertions.cause
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isGreaterThanOrEqualTo
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isNull
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import com.ninjasquad.springmockk.MockkSpyBean
@@ -22,6 +24,9 @@ import io.mockk.andThenJust
 import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.verify
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.time.temporal.ChronoUnit.DAYS
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
@@ -193,8 +198,106 @@ class PostgreSqlStorageIT {
 
         every { listIndexAdapter.saveIndices(any(), any()) }.throws(IllegalArgumentException())
 
-        assertFailure { pool.createList() }.isInstanceOf(IllegalArgumentException::class)
+        assertFailure {
+            transactionTemplate.execute {
+                pool.createList()
+            }
+        }.isInstanceOf(IllegalArgumentException::class)
         assertThat(pool.allListUris().toList().size).isEqualTo(initialSize)
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `should return null expiration when never set`() {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+
+        val (_, list) = createFreshList()
+
+        val config = list.config(allowCache = false)
+
+        assertThat(config.expiration).isNull()
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `should persist expiration to database`() {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+
+        val (listUri, list) = createFreshList()
+        // PostgreSQL TIMESTAMP WITH TIME ZONE has microsecond precision and rounds on store,
+        // so truncate the input to microseconds up-front to avoid a rounding mismatch.
+        val expiration = Instant.now().plus(90, DAYS).truncatedTo(ChronoUnit.MICROS)
+
+        storage.updateExpirationForLists(setOf(listUri), expiration)
+
+        val config = list.config(allowCache = false)
+        assertThat(config.expiration).isNotNull()
+        assertThat(config.expiration!!).isEqualTo(expiration)
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `should allow extending expiration`() {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+
+        val (listUri, list) = createFreshList()
+        val shortExpiration = Instant.now().plus(10, DAYS)
+        val longExpiration = Instant.now().plus(90, DAYS)
+
+        storage.updateExpirationForLists(setOf(listUri), shortExpiration)
+        storage.updateExpirationForLists(setOf(listUri), longExpiration)
+
+        val config = list.config(allowCache = false)
+        assertThat(config.expiration!!).isGreaterThanOrEqualTo(longExpiration.minusSeconds(1))
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `should not allow shortening expiration due to where clause`() {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+
+        val (listUri, list) = createFreshList()
+        val longExpiration = Instant.now().plus(90, DAYS)
+        val shortExpiration = Instant.now().plus(10, DAYS)
+
+        storage.updateExpirationForLists(setOf(listUri), longExpiration)
+
+        // The WHERE clause silently skips this update (no matching row), no exception is thrown
+        storage.updateExpirationForLists(setOf(listUri), shortExpiration)
+
+        val config = list.config(allowCache = false)
+        // Expiration must still be the long one – the WHERE clause blocked the shortening
+        assertThat(config.expiration!!).isGreaterThanOrEqualTo(longExpiration.minusSeconds(1))
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun `should apply expiration to multiple lists and keep the max value`() {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse()
+
+        val (listUri1, list1) = createFreshList()
+        val (listUri2, list2) = createFreshList()
+        val listUris = setOf(listUri1, listUri2)
+
+        val baseExpiration = Instant.now().plus(90, DAYS).truncatedTo(ChronoUnit.MICROS)
+        val longerExpiration = Instant.now().plus(180, DAYS).truncatedTo(ChronoUnit.MICROS)
+        val shorterExpiration = Instant.now().plus(10, DAYS).truncatedTo(ChronoUnit.MICROS)
+
+        // Set a longerExpiration for list1
+        storage.updateExpirationForLists(setOf(listUri1), longerExpiration)
+
+        // Set a shorterExpiration for list
+        storage.updateExpirationForLists(setOf(listUri2), shorterExpiration)
+
+        // Try to set baseExpiration for both lists
+        storage.updateExpirationForLists(listUris, baseExpiration)
+
+        // list1 must retain the longer (180d) expiration
+        val config1 = list1.config(allowCache = false)
+        // list2 must retain the base (90d) expiration
+        val config2 = list2.config(allowCache = false)
+        assertThat(config1.expiration!!).isGreaterThanOrEqualTo(longerExpiration.minusSeconds(1))
+        assertThat(config2.expiration!!).isGreaterThanOrEqualTo(baseExpiration.minusSeconds(1))
     }
 
     private fun initList(): Storage.List {
@@ -204,5 +307,12 @@ class PostgreSqlStorageIT {
             pool.createList()
         }
         return storage.newListOf(pool.currentLists().first())
+    }
+
+    private fun createFreshList(): Pair<String, Storage.List> {
+        val pool = storage.newPoolOf("test2")
+        pool.createOrVerifyPool(Storage.PoolConfig(1, 128))
+        val (listUri, _) = pool.createList()
+        return listUri to storage.newListOf(listUri)
     }
 }

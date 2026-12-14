@@ -11,11 +11,23 @@ import com.nimbusds.jose.JWSHeader
 import de.bdr.statuslist.service.signing.StatusListSigner
 import java.time.Duration
 import java.util.UUID
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class StatusListPoolConfigurationTest {
+    private lateinit var multipleCertsPoolConfiguration: StatusListPoolConfiguration
+    private lateinit var singleCertsPoolConfiguration: StatusListPoolConfiguration
+
+    @BeforeAll
+    fun setup() {
+        multipleCertsPoolConfiguration = statusListPoolConfiguration("classpath:/keys/pid_issuer_multi_chain.p12", "test")
+        singleCertsPoolConfiguration = statusListPoolConfiguration("classpath:/keys/pid_issuer_single_chain.p12", "test")
+    }
+
     @Suppress("SameParameterValue")
     private fun statusListPoolConfiguration(keystore: String, password: String) =
         StatusListPoolConfiguration(
@@ -35,8 +47,7 @@ class StatusListPoolConfigurationTest {
     @Test
     fun `Should modify CWT header with multiple certificates in chain without exception`() {
         // Given
-        val subject =
-            statusListPoolConfiguration("classpath:/keys/pid_issuer_multi_chain.p12", "test")
+        val subject = multipleCertsPoolConfiguration
         val sign1Message = sign1Message(subject.signerInstance)
 
         // When, then
@@ -46,8 +57,7 @@ class StatusListPoolConfigurationTest {
     @Test
     fun `Should modify CWT header with one certificate in chain without exception`() {
         // Given
-        val subject =
-            statusListPoolConfiguration("classpath:/keys/pid_issuer_single_chain.p12", "test")
+        val subject = singleCertsPoolConfiguration
         val sign1Message = sign1Message(subject.signerInstance)
 
         // When, then
@@ -57,9 +67,8 @@ class StatusListPoolConfigurationTest {
     @Test
     fun `Should modify JWT header with multiple certificates in chain without exception`() {
         // Given
-        val subject =
-            statusListPoolConfiguration("classpath:/keys/pid_issuer_multi_chain.p12", "test")
-        val builder = JWSHeader.Builder(JWSAlgorithm.ES512)
+        val subject = multipleCertsPoolConfiguration
+        val builder = JWSHeader.Builder(JWSAlgorithm.ES256)
 
         // When, then
         assertDoesNotThrow { subject.modifyJwsHeader(builder) }
@@ -68,9 +77,8 @@ class StatusListPoolConfigurationTest {
     @Test
     fun `Should modify JWT header with one certificate in chain without exception`() {
         // Given
-        val subject =
-            statusListPoolConfiguration("classpath:/keys/pid_issuer_single_chain.p12", "test")
-        val builder = JWSHeader.Builder(JWSAlgorithm.ES512)
+        val subject = singleCertsPoolConfiguration
+        val builder = JWSHeader.Builder(JWSAlgorithm.ES256)
 
         // When, then
         assertDoesNotThrow { subject.modifyJwsHeader(builder) }
@@ -81,7 +89,7 @@ class StatusListPoolConfigurationTest {
         assertThrows<IllegalArgumentException> { SignerConfiguration(null, null) }
         assertThrows<IllegalArgumentException> { SignerConfiguration(
             KeyStoreConfiguration("keystore", "password"),
-            HSMConfiguration("cxiDevice", Duration.ZERO, Duration.ZERO, "keyId",
+            HSMConfiguration(arrayOf("cxiDevice"), Duration.ZERO, Duration.ZERO, "keyId",
                 HsmUserConfiguration("name", "group", "password"))) }
 
     }

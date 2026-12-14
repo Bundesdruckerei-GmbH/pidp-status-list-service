@@ -31,6 +31,9 @@ class HSMConnectionFactory(val hsmConfiguration: HSMConfiguration) {
         var notAuthenticated: Boolean
         try {
             notAuthenticated = (cxi.getAuthState() == 0)
+            if (notAuthenticated) {
+                log.info("HSM AuthState not authenticated")
+            }
         } catch (e: CryptoServerException) {
             log.warn("Could not get AuthState: {}", e.message)
             notAuthenticated = true
@@ -52,10 +55,11 @@ class HSMConnectionFactory(val hsmConfiguration: HSMConfiguration) {
         var initialized = "not initialized"
         try {
             val cryptoServerCXI = CryptoServerCXI(
-                hsmConfiguration.cxiDevice,
+                hsmConfiguration.cxiDevices,
                 hsmConfiguration.cxiConnectionTimeout.toMillis().toInt()
             )
             cryptoServerCXI.setTimeout(hsmConfiguration.cxiCommandTimeout.toMillis().toInt())
+            cryptoServerCXI.setEventHandler(HSMClusterEventHandler())
             initialized = "initialized"
             return cryptoServerCXI
         } finally {

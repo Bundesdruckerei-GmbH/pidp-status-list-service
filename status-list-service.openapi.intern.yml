@@ -9,7 +9,7 @@ info:
   x-api-id: 9ce7ec1b-aaf4-4e07-8519-252ae2e1eff1
   x-audience: component-internal
   description: API for the status list service
-  version: 0.4.0
+  version: 0.5.0
 security:
   - ApiKeyAuth: []
 paths:
@@ -45,6 +45,17 @@ paths:
           format: int32
           minimum: 1
           default: 1
+      - name: expiration
+        in: query
+        description: >-
+          Expiration date-time of the credential the reference is allocated for.
+          Used to derive the status list expiration (max token lifetime + retention).
+          If omitted, the service applies a default.
+        required: false
+        schema:
+          type: string
+          format: date-time
+        example: "2027-03-15T12:00:00Z"
       - name: X-Api-Key
         in: header
         schema:
@@ -154,6 +165,7 @@ components:
       properties:
         statusListReferences:
           type: array
+          minItems: 1
           items:
             $ref: '#/components/schemas/Reference'
         value:
@@ -180,3 +192,7 @@ components:
             - UNSUPPORTED_MEDIA_TYPE
         message:
           type: string
+        unknownLists:
+          type: array
+          items:
+            type: string

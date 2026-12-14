@@ -7,10 +7,12 @@ package de.bdr.statuslist.data
 import de.bdr.statuslist.config.AppConfiguration
 import de.bdr.statuslist.config.PersistenceStrategy.APPEND_FSYNC_ALWAYS
 import de.bdr.statuslist.data.Storage.ListConfig
+import de.bdr.statuslist.service.Reference
 import de.bdr.statuslist.stats.StatsService
 import de.bdr.statuslist.util.log
 import jakarta.annotation.PostConstruct
 import java.io.Closeable
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -43,6 +45,25 @@ class RedisStorage(
 
     override fun newPoolOf(poolId: String): Storage.Pool {
         return this.Pool(poolId)
+    }
+
+    override fun updateStatuses(references: kotlin.collections.List<Reference>, value: Int) {
+        references.forEach { ref ->
+            val list = newListOf(ref.uri)
+            val cfg = list.config()
+
+            list.validateStatusUpdate(cfg, ref.index, value)
+
+            val offset = list.calculateIndexOffset(cfg.bits, ref.index)
+            list.updateStatus(cfg, value, offset)
+        }
+    }
+
+    override fun updateExpirationForLists(
+        listUris: Set<String>,
+        expiration: Instant
+    ) {
+        log.info("Not yet implemented")
     }
 
     inner class List(private val listUri: String) : Storage.List() {
@@ -117,7 +138,7 @@ class RedisStorage(
 
         override fun readConfig(): ListConfig {
             val config = redis.opsForHash<String, String>().entries(RedisKeys.listConfig(listUri))
-            check(config.isNotEmpty()) { "Missing list config $listUri" }
+            config.isNotEmpty() || throw NoSuchListException("Missing list config $listUri", listUri = listUri)
             return ListConfig(
                 config["bits"]?.toIntOrNull() ?: error("Invalid bits for list $listUri"),
                 config["size"]?.toIntOrNull() ?: error("Invalid size for list $listUri"),
@@ -130,7 +151,7 @@ class RedisStorage(
 
         override fun data() =
             byteRedis.opsForValue()[RedisKeys.listData(listUri)]
-                ?: error("No list data in redis for list $listUri")
+                ?: throw NoSuchListException("No list data in redis for list $listUri", listUri = listUri)
 
         override fun poolId() = config().poolId
 

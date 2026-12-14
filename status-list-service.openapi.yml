@@ -33,13 +33,6 @@ paths:
               schema:
                 type: string
                 format: byte
-            application/statuslist+cbor:
-              schema:
-                type: string
-                format: byte
-            application/statuslist+json:
-              schema:
-                $ref: "#/components/schemas/StatusList"
     parameters:
       - name: id
         in: path
@@ -74,22 +67,6 @@ paths:
             type: string
 components:
   schemas:
-    StatusList:
-      type: object
-      required:
-        - bits
-        - lst
-        - aggregation_uri
-      properties:
-        bits:
-          type: integer
-          format: int32
-          minimum: 1
-        lst:
-          type: string
-        aggregation_uri:
-          type: string
-          format: uri
     StatusLists:
       type: object
       properties:
@@ -116,3 +93,7 @@ components:
             - UNSUPPORTED_MEDIA_TYPE
         message:
           type: string
+        unknownLists:
+          type: array
+          items:
+            type: string

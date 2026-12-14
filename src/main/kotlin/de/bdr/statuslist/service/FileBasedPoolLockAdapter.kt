@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component
 class FileBasedPoolLockAdapter(val config: AppConfiguration): StatusListPoolLock {
     override fun obtainPoolLock(poolId: String): Closeable? {
         try {
+            // works only with rw filesystem
             val poolLockfile = StorageFiles.poolLockfile(config, poolId)
             Files.createFile(poolLockfile)
             return Closeable { Files.deleteIfExists(poolLockfile) }

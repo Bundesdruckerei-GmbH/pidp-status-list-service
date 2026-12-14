@@ -14,6 +14,7 @@ enum class Algorithm(
     val coseAlgorithm: AlgorithmID,
     val jcaAlgorithm: String,
     val curve: Curve,
+    val hashAlgorithm: String,
 ) {
     ES256(
         jwsAlgorithm = JWSAlgorithm.ES256,
@@ -21,6 +22,7 @@ enum class Algorithm(
         coseAlgorithm = AlgorithmID.ECDSA_256,
         "SHA256WithECDSA",
         Curve.P_256,
+        "SHA-256",
     ),
     ES384(
         jwsAlgorithm = JWSAlgorithm.ES384,
@@ -28,6 +30,7 @@ enum class Algorithm(
         coseAlgorithm = AlgorithmID.ECDSA_384,
         "SHA384WithECDSA",
         Curve.P_384,
+        "SHA-384",
     ),
     ES512(
         jwsAlgorithm = JWSAlgorithm.ES512,
@@ -35,5 +38,6 @@ enum class Algorithm(
         coseAlgorithm = AlgorithmID.ECDSA_512,
         "SHA512WithECDSA",
         Curve.P_521,
+        "SHA-512",
     ),
 }
